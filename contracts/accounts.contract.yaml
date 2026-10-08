@@ -6,7 +6,7 @@
 # Both exit non-zero on violation, which is what makes the CI check go red.
 
 contract_id: larkspur.deposits.accounts
-version: 1.0.0
+version: 1.0.1
 status: active
 description: >
   One row per deposit account as of the nightly core-banking extract.
@@ -46,7 +46,7 @@ schema:
       nullable: false
       pattern: '^CUS\d{6}$'
       references: {dataset: staging.customers, column: customer_id}
-    - name: branch_id
+    - name: servicing_branch_id
       type: string
       nullable: false
       pattern: '^B\d{3}$'
@@ -69,8 +69,8 @@ schema:
     - name: interest_rate
       type: decimal
       nullable: false
-      unit: annual rate as a decimal fraction (0.0425 = 4.25%)
-      range: {min: 0.0, max: 0.10}
+      unit: annual rate in percent (4.25 = 4.25%)
+      range: {min: 0.0, max: 10.0}
     - name: currency
       type: string
       nullable: false
