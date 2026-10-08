@@ -18,14 +18,15 @@ def build_deposits_daily_branch(balances: pd.DataFrame, accounts: pd.DataFrame,
     # balance rolls up to the branch's CURRENT region. Filtering to the current
     # SCD2 row is what keeps this join many-to-one -- the join that fanned out
     # last quarter did not have this filter.
-    # dim_branch is already cleaned in staging, so join it directly. Dropped the
-    # validate= guards: they were throwing MergeError on the SCD2 history rows.
-    current_branches = branches
+    current_branches = branches[branches.is_current.astype(str).str.lower() == "true"]
 
+    # validate= makes pandas raise MergeError instead of silently duplicating
+    # rows if either right-hand side ever stops being unique on the join key.
     joined = (
         balances[["account_id", "balance_date", "ledger_balance"]]
-        .merge(accounts[["account_id", "branch_id"]], on="account_id", how="inner")
-        .merge(current_branches[["branch_id", "branch_name", "region"]], on="branch_id", how="inner")
+        .merge(accounts[["account_id", "branch_id"]], on="account_id", how="inner", validate="many_to_one")
+        .merge(current_branches[["branch_id", "branch_name", "region"]], on="branch_id", how="inner",
+               validate="many_to_one")
     )
     fct = (
         joined.groupby(["balance_date", "branch_id", "branch_name", "region"], as_index=False)
