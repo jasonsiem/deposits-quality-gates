@@ -1,0 +1,57 @@
+== quality gate on branch demo/break-accounts-contract-fixed @ f1e902a (policy diff base: main) ==
+
+--- [data-tests] generate extract ---
+Generated raw extract in data\raw (as_of 2026-10-08T23:00:00Z): 46 branch rows, 1207 customers, 1802 accounts, 78,565 balance rows
+
+--- [data-tests] build staging + marts ---
+  dim_branch                        46
+  accounts                       1,787
+  daily_balances                77,665
+  customers                      1,200
+  quarantined_customers              7
+  quarantined_accounts              15
+  quarantined_balances             900
+  repaired_branch_rows               1
+  fct_deposits_daily_branch      1,890
+  balance_movement_review            8
+
+--- [data-tests] pytest (layered suite) ---
+............................................................             [100%]
+- generated xml file: deposits-quality-gates\reports\junit.xml -
+60 passed in 0.97s
+
+--- [contract-validation] generate extract ---
+Generated raw extract in data\raw (as_of 2026-10-08T23:00:00Z): 46 branch rows, 1207 customers, 1802 accounts, 78,565 balance rows
+
+--- [contract-validation] build staging only ---
+  dim_branch                        46
+  accounts                       1,787
+  daily_balances                77,665
+  customers                      1,200
+  quarantined_customers              7
+  quarantined_accounts              15
+  quarantined_balances             900
+  repaired_branch_rows               1
+
+--- [contract-validation] validate data vs contract ---
+
+Contract larkspur.deposits.accounts v1.1.0 vs data\staging\accounts.csv: PASS (0 violations)
+
+--- [contract-validation] policy diff ---
+Contract change 1.0.0 -> 1.1.0:
+  non-breaking column_added              servicing_branch_id
+
+Contract compatibility 1.0.0 -> 1.1.0: PASS (0 violations)
+
+== summary ==
+PASS  data-tests
+        PASS            generate extract
+        PASS            build staging + marts
+        PASS            pytest (layered suite)
+PASS  contract-validation
+        PASS            generate extract
+        PASS            build staging only
+        PASS            validate data vs contract
+        PASS            policy diff
+
+MERGE ALLOWED

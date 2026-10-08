@@ -1,0 +1,112 @@
+== quality gate on branch demo/reintroduce-fanout @ 83569ce (policy diff base: main) ==
+
+--- [data-tests] generate extract ---
+Generated raw extract in data\raw (as_of 2026-10-08T23:00:00Z): 46 branch rows, 1207 customers, 1802 accounts, 78,565 balance rows
+
+--- [data-tests] build staging + marts ---
+  dim_branch                        46
+  accounts                       1,787
+  daily_balances                77,665
+  customers                      1,200
+  quarantined_customers              7
+  quarantined_accounts              15
+  quarantined_balances             900
+  repaired_branch_rows               1
+  fct_deposits_daily_branch      2,070
+  balance_movement_review            8
+
+--- [data-tests] pytest (layered suite) ---
+................F.............................FF.F..........             [100%]
+================================== FAILURES ===================================
+__________ test_primary_key_unique[marts.fct_deposits_daily_branch] ___________
+tests\test_02_primary_keys.py:50: in test_primary_key_unique
+    assert dups.empty, f"{layer}.{table} PK {keys} not unique -- " + fmt(dups)
+E   AssertionError: marts.fct_deposits_daily_branch PK ['balance_date', 'branch_id'] not unique -- 360 offending rows; first 10:
+E        balance_date branch_id         branch_name         region  account_count  total_ledger_balance  avg_ledger_balance
+E     4    2026-08-24      B005      Rochester Main          Lakes             36             362155.60            10059.88
+E     5    2026-08-24      B005      Rochester Main  North Central             36             362155.60            10059.88
+E     17   2026-08-24      B017  Cedar Rapids North  North Central             29             897021.42            30931.77
+E     18   2026-08-24      B017  Cedar Rapids North   River Valley             29             897021.42            30931.77
+E     24   2026-08-24      B023     St. Cloud North        Central             33             634901.93            19239.45
+E     25   2026-08-24      B023     St. Cloud North   River Valley             33             634901.93            19239.45
+E     33   2026-08-24      B031   Springfield North  North Central             44             652867.06            14837.89
+E     34   2026-08-24      B031   Springfield North   River Valley             44             652867.06            14837.89
+E     50   2026-08-25      B005      Rochester Main          Lakes             36             361218.13            10033.84
+E     51   2026-08-25      B005      Rochester Main  North Central             36             361218.13            10033.84
+E   assert False
+E    +  where False =      balance_date branch_id  ... total_ledger_balance avg_ledger_balance\n4      2026-08-24      B005  ...            3....98           35350.00\n2058   2026-10-07      B031  ...           1555399.98           35350.00\n\n[360 rows x 7 columns].empty
+_______________ test_mart_total_reconciles_to_staging_balances ________________
+tests\test_06_fanout_reconciliation.py:25: in test_mart_total_reconciles_to_staging_balances
+    assert broken.empty, (
+E   AssertionError: Mart total does not reconcile to staging balances -- rows were duplicated (fan-out) or dropped by a join:
+E                       staging         mart        diff
+E     balance_date                                      
+E     2026-08-24    34429748.44  36976694.45  2546946.01
+E     2026-08-25    34970142.54  37539639.43  2569496.89
+E     2026-08-26    35556383.19  38162263.90  2605880.71
+E     2026-08-27    36138112.79  38755284.60  2617171.81
+E     2026-08-28    36788241.59  39498945.89  2710704.30
+E     2026-08-29    37340489.18  40090001.93  2749512.75
+E     2026-08-30    37929978.10  40690497.06  2760518.96
+E     2026-08-31    39581192.13  42419583.11  2838390.98
+E     2026-09-01    39455012.95  42384082.42  2929069.47
+E     2026-09-02    40098679.45  43054969.85  2956290.40
+E   assert False
+E    +  where False = balance_date\n2026-08-24    2546946.01\n2026-08-25    2569496.89\n2026-08-26    2605880.71\n2026-08-27    2617171.81\n2026-...7.82\n2026-10-04    5716545.38\n2026-10-05    5745795.25\n2026-10-06    5885312.69\n2026-10-07    5962221.41\ndtype: float64.empty
+_____________________ test_mart_account_count_reconciles ______________________
+tests\test_06_fanout_reconciliation.py:34: in test_mart_account_count_reconciles
+    assert (src == mart).all(), "account_count per day does not match distinct accounts in staging"
+E   AssertionError: account_count per day does not match distinct accounts in staging
+E   assert np.False_
+E    +  where np.False_ = all()
+E    +    where all = balance_date\n..., dtype: int64 == balance_date\n..., dtype: int64
+E         
+E         Use -v to get more diff.all
+______________ test_reconciliation_catches_the_original_incident ______________
+tests\test_06_fanout_reconciliation.py:52: in test_reconciliation_catches_the_original_incident
+    with pytest.raises(pd.errors.MergeError):
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   Failed: DID NOT RAISE <class 'pandas.errors.MergeError'>
+- generated xml file: deposits-quality-gates\reports\junit.xml -
+=========================== short test summary info ===========================
+FAILED tests/test_02_primary_keys.py::test_primary_key_unique[marts.fct_deposits_daily_branch]
+FAILED tests/test_06_fanout_reconciliation.py::test_mart_total_reconciles_to_staging_balances
+FAILED tests/test_06_fanout_reconciliation.py::test_mart_account_count_reconciles
+FAILED tests/test_06_fanout_reconciliation.py::test_reconciliation_catches_the_original_incident
+4 failed, 56 passed in 1.07s
+
+--- [contract-validation] generate extract ---
+Generated raw extract in data\raw (as_of 2026-10-08T23:00:00Z): 46 branch rows, 1207 customers, 1802 accounts, 78,565 balance rows
+
+--- [contract-validation] build staging only ---
+  dim_branch                        46
+  accounts                       1,787
+  daily_balances                77,665
+  customers                      1,200
+  quarantined_customers              7
+  quarantined_accounts              15
+  quarantined_balances             900
+  repaired_branch_rows               1
+
+--- [contract-validation] validate data vs contract ---
+
+Contract larkspur.deposits.accounts v1.0.0 vs data\staging\accounts.csv: PASS (0 violations)
+
+--- [contract-validation] policy diff ---
+Contract change 1.0.0 -> 1.0.0:
+  -            none                      no changes
+
+Contract compatibility 1.0.0 -> 1.0.0: PASS (0 violations)
+
+== summary ==
+FAIL  data-tests
+        PASS            generate extract
+        PASS            build staging + marts
+        FAIL (exit 1)   pytest (layered suite)
+PASS  contract-validation
+        PASS            generate extract
+        PASS            build staging only
+        PASS            validate data vs contract
+        PASS            policy diff
+
+MERGE BLOCKED

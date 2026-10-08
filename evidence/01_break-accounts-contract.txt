@@ -1,0 +1,77 @@
+== quality gate on branch demo/break-accounts-contract @ 53d0874 (policy diff base: main) ==
+
+--- [data-tests] generate extract ---
+Generated raw extract in data\raw (as_of 2026-10-08T23:00:00Z): 46 branch rows, 1207 customers, 1802 accounts, 78,565 balance rows
+
+--- [data-tests] build staging + marts ---
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "deposits-quality-gates\pipeline\run.py", line 34, in <module>
+    main()
+    ~~~~^^
+  File "deposits-quality-gates\pipeline\run.py", line 29, in main
+    for table, n in build(args.data, args.only).items():
+                    ~~~~~^^^^^^^^^^^^^^^^^^^^^^
+  File "deposits-quality-gates\pipeline\run.py", line 20, in build
+    counts.update(marts.run(data_dir / "staging", data_dir / "marts"))
+                  ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "deposits-quality-gates\pipeline\marts.py", line 45, in run
+    fct = build_deposits_daily_branch(balances, accounts, branches)
+  File "deposits-quality-gates\pipeline\marts.py", line 27, in build_deposits_daily_branch
+    .merge(accounts[["account_id", "branch_id"]], on="account_id", how="inner", validate="many_to_one")
+           ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~\anaconda\Lib\site-packages\pandas\core\frame.py", line 4119, in __getitem__
+    indexer = self.columns._get_indexer_strict(key, "columns")[1]
+              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^
+  File "~\anaconda\Lib\site-packages\pandas\core\indexes\base.py", line 6212, in _get_indexer_strict
+    self._raise_if_missing(keyarr, indexer, axis_name)
+    ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~\anaconda\Lib\site-packages\pandas\core\indexes\base.py", line 6264, in _raise_if_missing
+    raise KeyError(f"{not_found} not in index")
+KeyError: "['branch_id'] not in index"
+
+--- [data-tests] pytest (layered suite) ---
+skipped: an earlier step in this job failed
+
+--- [contract-validation] generate extract ---
+Generated raw extract in data\raw (as_of 2026-10-08T23:00:00Z): 46 branch rows, 1207 customers, 1802 accounts, 78,565 balance rows
+
+--- [contract-validation] build staging only ---
+  dim_branch                        46
+  accounts                       1,787
+  daily_balances                77,665
+  customers                      1,200
+  quarantined_customers              7
+  quarantined_accounts              15
+  quarantined_balances             900
+  repaired_branch_rows               1
+
+--- [contract-validation] validate data vs contract ---
+
+Contract larkspur.deposits.accounts v1.0.0 vs data\staging\accounts.csv: FAIL (3 violations)
+  x schema.missing_column        required column 'branch_id' is missing
+  x schema.undeclared_column     column 'servicing_branch_id' is not declared in the contract
+  x allowed.range                'interest_rate' must be within [0.0, 0.1] [996 rows]
+      e.g. {'account_id': 'ACC0000001', 'interest_rate': '0.99'}
+      e.g. {'account_id': 'ACC0000004', 'interest_rate': '0.52'}
+      e.g. {'account_id': 'ACC0000005', 'interest_rate': '1.04'}
+
+--- [contract-validation] policy diff ---
+Contract change 1.0.0 -> 1.0.0:
+  -            none                      no changes
+
+Contract compatibility 1.0.0 -> 1.0.0: PASS (0 violations)
+
+== summary ==
+FAIL  data-tests
+        PASS            generate extract
+        FAIL (exit 1)   build staging + marts
+        SKIP (blocked)  pytest (layered suite)
+FAIL  contract-validation
+        PASS            generate extract
+        PASS            build staging only
+        FAIL (exit 1)   validate data vs contract
+        PASS            policy diff
+
+MERGE BLOCKED
