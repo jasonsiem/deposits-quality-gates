@@ -6,7 +6,7 @@
 # Both exit non-zero on violation, which is what makes the CI check go red.
 
 contract_id: larkspur.deposits.accounts
-version: 1.0.0
+version: 1.1.0
 status: active
 description: >
   One row per deposit account as of the nightly core-banking extract.
@@ -79,6 +79,14 @@ schema:
       type: timestamp
       nullable: false
       description: UTC time the core system last changed this row
+    - name: servicing_branch_id
+      type: string
+      nullable: true          # additive + nullable => non-breaking, minor bump (1.1.0)
+      pattern: '^B\d{3}$'
+      description: >
+        Branch servicing the account per core v12. Currently equals branch_id;
+        consumers should keep joining on branch_id until a future major version.
+      added_in: 1.1.0
 
 row_rules:
   - id: closed_iff_close_date
