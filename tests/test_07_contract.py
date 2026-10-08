@@ -26,8 +26,11 @@ def test_staging_accounts_satisfies_contract(data_dir, contract, refs):
 
 @pytest.mark.detection
 def test_raw_accounts_violate_contract_as_planted(data_dir, contract, refs):
+    """Raw is not the contracted shape (staging may add columns), so only the
+    data-level checks are compared against what the generator planted."""
     df = pd.read_csv(data_dir / "raw" / "accounts.csv", dtype=str)
-    checks = {(v.check, v.column) for v in validate(contract, df, datetime.now(timezone.utc), refs)}
+    checks = {(v.check, v.column) for v in validate(contract, df, datetime.now(timezone.utc), refs)
+              if not v.check.startswith("schema.")}
     assert checks == {("uniqueness", "account_id"), ("referential", "customer_id"),
                       ("referential", "branch_id"), ("nullability", "product_type"),
                       ("allowed.range", "interest_rate")}
@@ -42,8 +45,16 @@ def test_stale_extract_breaches_freshness_sla(data_dir, contract, refs):
 
 
 # ---- breaking-change policy ------------------------------------------------
+# Versions are computed from the current contract so these tests keep working
+# as the contract evolves (1.0.0 -> 1.1.0 -> 2.0.0 ...).
 def _cols(c):
     return {col["name"]: col for col in c["schema"]["columns"]}
+
+
+def _bump(version, part):
+    major, minor, patch = (int(x) for x in version.split("."))
+    return {"major": f"{major + 1}.0.0", "minor": f"{major}.{minor + 1}.0",
+            "patch": f"{major}.{minor}.{patch + 1}"}[part]
 
 
 @pytest.mark.gate
@@ -60,8 +71,8 @@ def test_policy_blocks_unversioned_breaking_change(contract):
 def test_policy_accepts_breaking_change_with_major_bump_and_signoff(contract):
     head = copy.deepcopy(contract)
     head["schema"]["columns"] = [c for c in head["schema"]["columns"] if c["name"] != "currency"]
-    head["version"] = "2.0.0"
-    head["change_approvals"] = [{"version": "2.0.0", "consumer": c["id"]} for c in head["consumers"]]
+    head["version"] = _bump(contract["version"], "major")
+    head["change_approvals"] = [{"version": head["version"], "consumer": c["id"]} for c in head["consumers"]]
     violations, rows = check_diff(contract, head)
     assert rows[0][2] == "BREAKING" and not violations
 
@@ -69,9 +80,11 @@ def test_policy_accepts_breaking_change_with_major_bump_and_signoff(contract):
 @pytest.mark.gate
 def test_policy_additive_column_needs_minor_bump(contract):
     head = copy.deepcopy(contract)
-    head["schema"]["columns"].append({"name": "servicing_branch_id", "type": "string", "nullable": True})
-    assert check_diff(contract, head)[0], "patch-level version on a schema change should fail"
-    head["version"] = "1.1.0"
+    head["schema"]["columns"].append({"name": "loyalty_tier", "type": "string", "nullable": True})
+    assert check_diff(contract, head)[0], "unchanged version on a schema change should fail"
+    head["version"] = _bump(contract["version"], "patch")
+    assert check_diff(contract, head)[0], "patch bump on a schema change should fail"
+    head["version"] = _bump(contract["version"], "minor")
     assert not check_diff(contract, head)[0]
 
 

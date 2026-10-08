@@ -39,7 +39,7 @@ def test_staging_accounts_matches_contract_schema(staging, contract_types):
 @pytest.mark.detection
 def test_schema_check_detects_drift(staging, contract_types):
     """Sanity: a renamed column and a stray column are both caught."""
-    drifted = staging["accounts"].rename(columns={"branch_id": "servicing_branch_id"})
+    drifted = staging["accounts"].rename(columns={"branch_id": "branch_code"})
     problems = check_schema(drifted, contract_types)
     assert "missing column 'branch_id'" in problems
-    assert "undeclared column 'servicing_branch_id'" in problems
+    assert "undeclared column 'branch_code'" in problems
