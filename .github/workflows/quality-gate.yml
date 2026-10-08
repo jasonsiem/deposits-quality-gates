@@ -1,0 +1,164 @@
+name: quality-gate
+
+# PR  -> data-tests + contract-validation must pass (branch protection makes them required)
+# main -> same gates re-run on the merged commit, then promote-staging
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: quality-gate-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  PYTHON_VERSION: "3.12"
+  DATA_SEED: "42"
+
+jobs:
+  data-tests:
+    name: data-tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+      - run: pip install -r requirements.txt
+
+      - name: Generate synthetic core-banking extract
+        run: python data_gen/generate_core_banking.py --out data/raw --seed $DATA_SEED
+
+      - name: Build staging and marts
+        run: python -m pipeline.run --data data
+
+      - name: Run layered test suite (schema, keys, relationships, not-null, BR-01, fan-out, contract)
+        env:
+          LARKSPUR_DATA_DIR: data
+        run: |
+          mkdir -p reports
+          python -m pytest --junitxml=reports/junit.xml -v
+
+      - name: Upload test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: data-tests-${{ github.sha }}
+          path: |
+            reports/
+            data/quarantine/
+            data/marts/balance_movement_review.csv
+            data/raw/_injected_violations.json
+
+  contract-validation:
+    name: contract-validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0          # need the base branch's copy of the contract
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+      - run: pip install -r requirements.txt
+
+      - name: Generate and build producer side (staging only)
+        # Deliberately NOT building marts here: if a consumer model crashes,
+        # we still want the contract verdict on what the producer shipped.
+        run: |
+          python data_gen/generate_core_banking.py --out data/raw --seed $DATA_SEED
+          python -m pipeline.run --data data --only staging
+
+      - name: Validate produced accounts table against contract
+        run: |
+          python contracts/validate_contract.py validate \
+            --contract contracts/accounts.contract.yaml \
+            --data data/staging/accounts.csv \
+            --ref staging.customers=data/staging/customers.csv \
+            --ref staging.dim_branch=data/staging/dim_branch.csv \
+            --report reports/contract_report.json
+
+      - name: Check contract change against breaking-change policy
+        # run even if the data validation failed, so the PR shows every problem at once
+        if: success() || failure()
+        env:
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ] \
+             || ! git cat-file -e "$BASE_SHA:contracts/accounts.contract.yaml" 2>/dev/null; then
+            echo "No base contract to compare against -- first introduction, skipping policy diff."
+            exit 0
+          fi
+          git show "$BASE_SHA:contracts/accounts.contract.yaml" > /tmp/base.contract.yaml
+          python contracts/validate_contract.py diff \
+            --base /tmp/base.contract.yaml --head contracts/accounts.contract.yaml
+
+      - name: Upload contract report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: contract-report-${{ github.sha }}
+          path: reports/
+
+  promote-staging:
+    name: promote-staging
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [data-tests, contract-validation]
+    runs-on: ubuntu-latest
+    environment:
+      name: staging
+    permissions:
+      contents: write             # to move the `staging` tag
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+      - run: pip install -r requirements.txt
+
+      - name: Build release from the merged commit
+        run: |
+          python data_gen/generate_core_banking.py --out data/raw --seed $DATA_SEED
+          python -m pipeline.run --data data
+          python scripts/package_release.py --data data --out release \
+            --env staging --sha "$GITHUB_SHA" --run "$GITHUB_RUN_NUMBER"
+
+      - name: Post-deploy smoke check (contract on the packaged table)
+        run: |
+          python contracts/validate_contract.py validate \
+            --contract release/contract/accounts.contract.yaml \
+            --data release/staging/accounts.csv \
+            --ref staging.customers=release/staging/customers.csv \
+            --ref staging.dim_branch=release/staging/dim_branch.csv
+
+      - name: Publish versioned release bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: staging-release-${{ github.run_number }}-${{ github.sha }}
+          path: release/
+          retention-days: 90
+
+      - name: Record promotion (immutable tag + moving `staging` pointer)
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git tag -a "staging-${GITHUB_RUN_NUMBER}" -m "Promoted to staging by run ${GITHUB_RUN_ID}" "$GITHUB_SHA"
+          git tag -f -a staging -m "staging -> staging-${GITHUB_RUN_NUMBER}" "$GITHUB_SHA"
+          git push origin "staging-${GITHUB_RUN_NUMBER}"
+          git push -f origin staging
+          {
+            echo "### Promoted to staging"
+            echo "- commit: \`$GITHUB_SHA\`"
+            echo "- release tag: \`staging-${GITHUB_RUN_NUMBER}\`"
+            echo "- rollback: Actions -> rollback-staging -> release_tag = previous \`staging-N\` (see docs/ROLLBACK.md)"
+          } >> "$GITHUB_STEP_SUMMARY"

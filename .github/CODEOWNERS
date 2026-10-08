@@ -1,0 +1,5 @@
+# Contract changes need sign-off from the people who own the promise.
+# Replace the placeholder handles with real GitHub users/teams.
+/contracts/                 @larkspur-cb/core-banking-data @larkspur-cb/finance-reporting
+/.github/workflows/         @larkspur-cb/data-platform
+/tests/                     @larkspur-cb/analytics-engineering

@@ -1,0 +1,126 @@
+# Producer-consumer data contract: staging.accounts
+#
+# Machine-readable. Enforced by contracts/validate_contract.py:
+#   validate  -> checks a produced accounts file against this contract
+#   diff      -> checks a change to THIS FILE against the breaking-change policy
+# Both exit non-zero on violation, which is what makes the CI check go red.
+
+contract_id: larkspur.deposits.accounts
+version: 1.0.0
+status: active
+description: >
+  One row per deposit account as of the nightly core-banking extract.
+  Source of the account-to-branch mapping used by the CFO weekly deposits
+  packet and by regulatory deposit reporting.
+
+dataset:
+  name: staging.accounts
+  location: data/staging/accounts.csv
+  format: csv
+  grain: one row per account_id
+
+producer:
+  team: Core Banking Data Platform
+  owner: core-banking-data@larkspurcb.example
+  on_call: "#core-banking-data-oncall"
+
+consumers:
+  - id: finance-reporting
+    name: Finance Reporting (CFO weekly deposits packet)
+    owner: finance-reporting@larkspurcb.example
+  - id: regulatory-reporting
+    name: Regulatory Reporting (call report RC-E deposits)
+    owner: reg-reporting@larkspurcb.example
+
+schema:
+  strict: true            # columns not declared here are a violation
+  primary_key: [account_id]
+  columns:
+    - name: account_id
+      type: string
+      nullable: false
+      unique: true
+      pattern: '^ACC\d{7}$'
+    - name: customer_id
+      type: string
+      nullable: false
+      pattern: '^CUS\d{6}$'
+      references: {dataset: staging.customers, column: customer_id}
+    - name: branch_id
+      type: string
+      nullable: false
+      pattern: '^B\d{3}$'
+      references: {dataset: staging.dim_branch, column: branch_id, filter: is_current}
+    - name: product_type
+      type: string
+      nullable: false
+      allowed_values: [CHECKING, SAVINGS, MONEY_MARKET, CD]
+    - name: account_status
+      type: string
+      nullable: false
+      allowed_values: [OPEN, DORMANT, CLOSED]
+    - name: open_date
+      type: date
+      nullable: false
+      range: {min: "1990-01-01", max: "$as_of"}
+    - name: close_date
+      type: date
+      nullable: true
+    - name: interest_rate
+      type: decimal
+      nullable: false
+      unit: annual rate as a decimal fraction (0.0425 = 4.25%)
+      range: {min: 0.0, max: 0.10}
+    - name: currency
+      type: string
+      nullable: false
+      allowed_values: [USD]
+    - name: last_updated_at
+      type: timestamp
+      nullable: false
+      description: UTC time the core system last changed this row
+
+row_rules:
+  - id: closed_iff_close_date
+    description: close_date is populated if and only if account_status is CLOSED
+    expression: "(account_status == 'CLOSED') == close_date.notna()"
+  - id: close_after_open
+    description: an account cannot close before it opened
+    expression: "close_date.isna() | (close_date >= open_date)"
+
+quality:
+  freshness:
+    column: last_updated_at
+    max_age_hours: 26        # nightly extract + 2h grace
+    max_future_skew_minutes: 5
+  volume:
+    min_rows: 1000
+    max_rows: 100000
+
+breaking_change_policy:
+  versioning: semver
+  # A change consumers must adapt to. Requires a MAJOR version bump and a
+  # sign-off from every consumer listed above, recorded in change_approvals.
+  breaking:
+    - column_removed             # a rename shows up as column_removed + column_added
+    - column_type_changed
+    - column_pattern_changed
+    - column_made_nullable
+    - allowed_value_added        # unhandled enum values break CASE logic downstream
+    - range_widened
+    - primary_key_changed
+    - freshness_sla_loosened
+  # Safe for existing consumers. Requires at least a MINOR version bump.
+  non_breaking:
+    - column_added
+    - column_made_required
+    - allowed_value_removed
+    - range_narrowed
+    - freshness_sla_tightened
+  # Documentation-only edits require at least a PATCH bump.
+  notice_period_days: 30
+  deprecation: >
+    Columns are deprecated for one full notice period (marked deprecated: true)
+    before removal. Removal ships as a major version.
+
+change_approvals: []
