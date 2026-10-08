@@ -43,7 +43,7 @@ jobs:
           LARKSPUR_DATA_DIR: data
         run: |
           mkdir -p reports
-          python -m pytest --junitxml=reports/junit.xml -v
+          python -m pytest --junitxml=reports/junit.xml -v --tb=short
 
       - name: Upload test evidence
         if: always()

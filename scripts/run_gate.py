@@ -46,7 +46,7 @@ def main() -> int:
     steps = [
         ("data-tests", "generate extract", [PY, "data_gen/generate_core_banking.py", "--out", "data/raw"]),
         ("data-tests", "build staging + marts", [PY, "-m", "pipeline.run", "--data", "data"]),
-        ("data-tests", "pytest (layered suite)", [PY, "-m", "pytest", "-q", "--junitxml=reports/junit.xml"]),
+        ("data-tests", "pytest (layered suite)", [PY, "-m", "pytest", "-q", "--tb=short", "--junitxml=reports/junit.xml"]),
         ("contract-validation", "generate extract", [PY, "data_gen/generate_core_banking.py", "--out", "data/raw"]),
         ("contract-validation", "build staging only", [PY, "-m", "pipeline.run", "--data", "data", "--only", "staging"]),
         ("contract-validation", "validate data vs contract", validate),
@@ -57,8 +57,16 @@ def main() -> int:
 
     out_lines = [f"== quality gate on branch {branch} @ {sha} (base contract: {a.base_ref}) =="]
     results = []
+    current_job, job_failed = None, False
     for job, name, cmd in steps:
+        if job != current_job:  # fresh runner per job
+            current_job, job_failed = job, False
+            shutil.rmtree(ROOT / "data", ignore_errors=True)
         out_lines.append(f"\n--- [{job}] {name} ---")
+        if job_failed:
+            out_lines.append("skipped: an earlier step in this job failed")
+            results.append((job, name, "SKIP (blocked)"))
+            continue
         if cmd is None:
             out_lines.append("skipped: no base contract")
             results.append((job, name, "SKIP"))
