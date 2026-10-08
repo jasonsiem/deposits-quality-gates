@@ -20,6 +20,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PY = sys.executable
+# Mirrors `if: success() || failure()` in the workflow: reported even after
+# the data validation fails, so a PR shows every contract problem at once.
+ALWAYS_RUN = {"policy diff"}
 
 
 def main() -> int:
@@ -50,12 +53,12 @@ def main() -> int:
         ("contract-validation", "generate extract", [PY, "data_gen/generate_core_banking.py", "--out", "data/raw"]),
         ("contract-validation", "build staging only", [PY, "-m", "pipeline.run", "--data", "data", "--only", "staging"]),
         ("contract-validation", "validate data vs contract", validate),
-        ("contract-validation", f"policy diff vs {a.base_ref}",
+        ("contract-validation", "policy diff",
          [PY, "contracts/validate_contract.py", "diff", "--base", str(base_contract),
           "--head", "contracts/accounts.contract.yaml"] if show.returncode == 0 else None),
     ]
 
-    out_lines = [f"== quality gate on branch {branch} @ {sha} (base contract: {a.base_ref}) =="]
+    out_lines = [f"== quality gate on branch {branch} @ {sha} (policy diff base: {a.base_ref}) =="]
     results = []
     current_job, job_failed = None, False
     for job, name, cmd in steps:
@@ -63,7 +66,7 @@ def main() -> int:
             current_job, job_failed = job, False
             shutil.rmtree(ROOT / "data", ignore_errors=True)
         out_lines.append(f"\n--- [{job}] {name} ---")
-        if job_failed:
+        if job_failed and name not in ALWAYS_RUN:
             out_lines.append("skipped: an earlier step in this job failed")
             results.append((job, name, "SKIP (blocked)"))
             continue
@@ -80,7 +83,7 @@ def main() -> int:
     for job in ("data-tests", "contract-validation"):
         job_ok = not any(s.startswith("FAIL") for j, _, s in results if j == job)
         out_lines.append(f"{'PASS' if job_ok else 'FAIL'}  {job}")
-        out_lines += [f"        {s:<14}{n}" for j, n, s in results if j == job]
+        out_lines += [f"        {s:<16}{n}" for j, n, s in results if j == job]
     failed = any(s.startswith("FAIL") for *_, s in results)
     out_lines.append(f"\nMERGE {'BLOCKED' if failed else 'ALLOWED'}")
 
