@@ -70,6 +70,11 @@ def stage_accounts(raw: pd.DataFrame, customers: pd.DataFrame, branches: pd.Data
     rate = pd.to_numeric(df.interest_rate, errors="coerce")
     df = _quarantine(q, df, (rate < 0) | (rate > MAX_INTEREST_RATE), "interest_rate_out_of_range")
 
+    # Align with core-banking v12 API naming: the branch on the account is the
+    # *servicing* branch, and rates are published in percent (4.25 not 0.0425).
+    df = df.rename(columns={"branch_id": "servicing_branch_id"})
+    df["interest_rate"] = (pd.to_numeric(df["interest_rate"]) * 100).round(2)
+
     return df.sort_values("account_id").reset_index(drop=True), pd.concat(q) if q else pd.DataFrame()
 
 
